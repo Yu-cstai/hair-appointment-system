@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>理发预约系统</title>
+<style>
+  :root {
+    --primary: #2f6b4f;
+    --primary-dark: #24553f;
+    --bg: #f4f6f5;
+    --card: #ffffff;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --danger: #c0392b;
+    --ok: #1f8a5b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    background: var(--primary);
+    color: #fff;
+    padding: 18px 28px;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 1px;
+  }
+  main {
+    max-width: 1080px;
+    margin: 24px auto;
+    padding: 0 16px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .card {
+    background: var(--card);
+    border-radius: 10px;
+    padding: 20px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  }
+  .card h2 { margin: 0 0 16px; font-size: 18px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  input, select, button {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-size: 14px;
+    font-family: inherit;
+  }
+  input:focus, select:focus { outline: 2px solid var(--primary); border-color: transparent; }
+  button {
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    cursor: pointer;
+    font-weight: 600;
+    margin-top: 16px;
+  }
+  button:hover { background: var(--primary-dark); }
+  button:disabled { background: #9ca3af; cursor: not-allowed; }
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+  .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+  .slot {
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    padding: 8px 4px;
+    text-align: center;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .slot.available:hover { border-color: var(--primary); background: #eef6f1; }
+  .slot.unavailable { background: #f3f4f6; color: #b0b0b0; cursor: not-allowed; text-decoration: line-through; }
+  .slot.selected { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .msg { margin-top: 12px; font-size: 13px; white-space: pre-wrap; word-break: break-all; }
+  .msg.ok { color: var(--ok); }
+  .msg.err { color: var(--danger); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #e5e7eb; }
+  th { color: var(--muted); font-weight: 600; }
+  .badge { padding: 2px 8px; border-radius: 10px; font-size: 11px; }
+  .badge.BOOKED { background: #e0f2e9; color: var(--ok); }
+  .badge.CANCELLED { background: #fdecea; color: var(--danger); }
+  .badge.COMPLETED { background: #e8f0fe; color: #2563eb; }
+  .mini { padding: 4px 8px; font-size: 12px; width: auto; margin-top: 0; }
+  .link-btn { background: transparent; color: var(--danger); border: 1px solid var(--danger); padding: 4px 8px; font-size: 12px; width: auto; margin-top: 0; }
+  .link-btn:hover { background: #fdecea; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } .slots { grid-template-columns: repeat(3, 1fr); } }
+</style>
+</head>
+<body>
+<header>💈 理发预约系统</header>
+<main>
+  <div class="card">
+    <h2>在线预约</h2>
+    <div class="row">
+      <div>
+        <label>服务项目</label>
+        <select id="service"></select>
+      </div>
+      <div>
+        <label>理发师</label>
+        <select id="stylist"></select>
+      </div>
+    </div>
+    <label>预约日期</label>
+    <input type="date" id="date">
+    <label>可选时间段（点击选择）</label>
+    <div class="slots" id="slots"></div>
+    <div class="row">
+      <div>
+        <label>顾客姓名</label>
+        <input id="name" placeholder="请输入姓名">
+      </div>
+      <div>
+        <label>手机号</label>
+        <input id="phone" placeholder="11 位手机号">
+      </div>
+    </div>
+    <button id="book">确认预约</button>
+    <div class="msg" id="bookMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>按手机号查询 / 取消</h2>
+    <div class="row">
+      <input id="qPhone" placeholder="输入手机号查询预约">
+      <button id="query" class="mini" style="flex:0 0 auto; margin-top:0; padding:9px 16px;">查询</button>
+    </div>
+    <div style="margin-top:14px;" id="result"></div>
+  </div>
+</main>
+
+<script>
+  const API = '';
+  const $ = (id) => document.getElementById(id);
+  let selectedSlot = null;
+
+  function newRequestId() {
+    return 'r-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  async function getJson(path) {
+    const resp = await fetch(API + path);
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.error || ('HTTP ' + resp.status));
+    return body;
+  }
+
+  async function postJson(path, payload) {
+    const resp = await fetch(API + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.error || ('HTTP ' + resp.status));
+    return body;
+  }
+
+  function setMsg(el, text, ok) {
+    el.textContent = text;
+    el.className = 'msg ' + (ok ? 'ok' : 'err');
+  }
+
+  async function init() {
+    const [services, stylists] = await Promise.all([
+      getJson('/api/services'), getJson('/api/stylists')
+    ]);
+    $('service').innerHTML = services.data
+      .map(s => `<option value="${s.id}">${s.name}（${s.durationMinutes}分钟 / ¥${s.price}）</option>`).join('');
+    $('stylist').innerHTML = stylists.data
+      .map(s => `<option value="${s.id}">${s.name}（${s.specialty}）</option>`).join('');
+    const tomorrow = new Date(Date.now() + 86400000);
+    $('date').value = tomorrow.toISOString().slice(0, 10);
+    $('service').onchange = loadSlots;
+    $('stylist').onchange = loadSlots;
+    $('date').onchange = loadSlots;
+    $('book').onclick = book;
+    $('query').onclick = query;
+    await loadSlots();
+  }
+
+  async function loadSlots() {
+    const date = $('date').value;
+    if (!date) return;
+    selectedSlot = null;
+    const box = $('slots');
+    box.innerHTML = '加载中…';
+    try {
+      const data = await getJson(`/api/slots?date=${date}&stylistId=${$('stylist').value}&serviceId=${$('service').value}`);
+      box.innerHTML = data.data.map(s => {
+        const cls = s.available ? 'slot available' : 'slot unavailable';
+        return `<div class="${cls}" data-start="${s.start}">${s.start}</div>`;
+      }).join('');
+      box.querySelectorAll('.slot.available').forEach(el => {
+        el.onclick = () => {
+          box.querySelectorAll('.slot').forEach(x => x.classList.remove('selected'));
+          el.classList.add('selected');
+          selectedSlot = el.dataset.start;
+        };
+      });
+    } catch (e) {
+      box.innerHTML = '';
+      setMsg($('bookMsg'), '加载时间段失败：' + e.message, false);
+    }
+  }
+
+  async function book() {
+    const name = $('name').value.trim();
+    const phone = $('phone').value.trim();
+    const date = $('date').value;
+    if (!name) return setMsg($('bookMsg'), '请填写顾客姓名', false);
+    if (!phone) return setMsg($('bookMsg'), '请填写手机号', false);
+    if (!selectedSlot) return setMsg($('bookMsg'), '请选择一个时间段', false);
+    try {
+      const data = await postJson('/api/appointments', {
+        requestId: newRequestId(),
+        customerName: name,
+        phone: phone,
+        serviceId: Number($('service').value),
+        stylistId: Number($('stylist').value),
+        date: date,
+        startTime: selectedSlot
+      });
+      setMsg($('bookMsg'),
+        `预约成功！预约号 ${data.id}，${data.startTime}-${data.endTime}，金额 ¥${data.amount}`, true);
+      await loadSlots();
+      if ($('qPhone').value.trim() === phone) await query();
+    } catch (e) {
+      setMsg($('bookMsg'), '预约失败：' + e.message, false);
+    }
+  }
+
+  async function query() {
+    const phone = $('qPhone').value.trim();
+    const box = $('result');
+    if (!phone) return setMsg(box, '请输入手机号', false);
+    try {
+      const data = await getJson('/api/appointments?phone=' + encodeURIComponent(phone));
+      if (!data.data.length) {
+        box.innerHTML = '<div class="msg">未查询到预约记录</div>';
+        return;
+      }
+      box.innerHTML = '<table><thead><tr><th>预约号</th><th>姓名</th><th>日期</th><th>时间</th><th>理发师</th><th>服务</th><th>金额</th><th>状态</th><th></th></tr></thead><tbody>'
+        + data.data.map(a => `<tr>
+            <td>${a.id}</td>
+            <td>${a.customerName}</td>
+            <td>${a.date}</td>
+            <td>${a.startTime}-${a.endTime}</td>
+            <td>${stylistName(a.stylistId)}</td>
+            <td>${serviceName(a.serviceId)}</td>
+            <td>¥${a.amount}</td>
+            <td><span class="badge ${a.status}">${statusText(a.status)}</span></td>
+            <td>${a.status === 'BOOKED' ? `<button class="link-btn" data-id="${a.id}">取消</button>` : ''}</td>
+          </tr>`).join('') + '</tbody></table>';
+      box.querySelectorAll('button.link-btn').forEach(btn => {
+        btn.onclick = () => cancel(Number(btn.dataset.id));
+      });
+    } catch (e) {
+      setMsg(box, '查询失败：' + e.message, false);
+    }
+  }
+
+  async function cancel(id) {
+    try {
+      await postJson(`/api/appointments/${id}/cancel`, {});
+      await query();
+      await loadSlots();
+    } catch (e) {
+      alert('取消失败：' + e.message);
+    }
+  }
+
+  const serviceCache = {};
+  const stylistCache = {};
+  async function fillNames() {
+    const [s1, s2] = await Promise.all([getJson('/api/services'), getJson('/api/stylists')]);
+    s1.data.forEach(s => serviceCache[s.id] = s.name);
+    s2.data.forEach(s => stylistCache[s.id] = s.name);
+  }
+  function serviceName(id) { return serviceCache[id] || ('#' + id); }
+  function stylistName(id) { return stylistCache[id] || ('#' + id); }
+  function statusText(s) { return s === 'BOOKED' ? '已预约' : s === 'CANCELLED' ? '已取消' : '已完成'; }
+
+  fillNames().then(init).catch(e => { document.body.insertAdjacentHTML('beforeend',
+    '<p style="color:#c0392b">初始化失败：' + e.message + '，请确认后端已启动。</p>'); });
+</script>
+</body>
+</html>
